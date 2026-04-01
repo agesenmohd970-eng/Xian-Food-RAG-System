@@ -1,0 +1,178 @@
+西安美食智能问答系统 - Task3项目总结报告
+
+一、主要特色与亮点
+
+1. 完整的OCR处理流程
+   - 支持99页扫描版PDF的文本提取，解决传统RAG无法处理图片PDF的问题
+   - 采用RapidOCR进行扫描提取
+   - 实现智能文本清洗（碎片过滤、乱码检测、断行合并、字符修复）
+   - OCR提取字符数33,149字，清洗后保留31,012字，保留率高达93.6%
+
+2. 双库并行与智能融合
+   - 独立构建原版电子PDF向量库（Task2成果，96 chunks）和OCR扫描版向量库（100 chunks）
+   - 双路并行检索，结果去重合并。
+  
+
+3. 四阶段混合检索架构
+   - 阶段一：MultiQueryRetriever查询扩展，LLM自动将单个问题改写为3个变体
+   - 阶段二：BM25稀疏检索（权重0.6，k=48，使用jieba中文分词）+ Chroma MMR密集检索（权重0.4，k=10，fetch_k=40，λ=0.5）
+   - 阶段三：EnsembleRetriever加权融合两路检索结果
+   - 阶段四：自定义TopKRetriever智能截断（MD5去重、尾部抑制、附录过滤，最终返回8篇）
+
+4. 智能TopK截断策略
+   - 内容去重：基于source|page|text的MD5指纹去重
+   - 尾部抑制：检测90%分位点，排除低相关性文档
+   - 附录过滤：关键词触发机制过滤常见附录内容（作者、家庭、日常、回忆等）
+   - 有效避免重复内容，提升答案质量
+
+5. Prompt规则工程
+   - 制定严格的回答规则，约束LLM输出格式
+   - 针对"面食/面条"等高频问题设置优先级规则
+   - 要求"有多少种"类问题先给出总数再分条列举
+   - 明确参考内容不足时的应答策略
+
+6. 现代化前端体验
+   - React 19 + Vite 8构建，响应式设计，支持桌面和移动端
+   - Markdown渲染、Gemini UI风格参考、会话持久化（localStorage）
+   - 实时状态检测：每10秒心跳轮询后端健康状态，显示"在线/离线"
+   - 侧边栏会话管理、来源面板展开、示例问题交互细节
+
+7. 完善的启动与部署支持
+   - Windows一键启动脚本（start-services.bat）：自动清理端口、启动后端（8000）、等待模型加载、启动前端（5173）
+   - 详细的启动指南和故障排除文档
+
+二、技术架构
+
+1. 数据流向
+   用户问题 → MultiQuery改写(3变体) → BM25检索 + MMR检索 → Ensemble加权融合 → 源合并 → TopK智能截断 → 构建提示词 → LLM生成 → 返回答案+来源
+
+2. 核心组件
+   - backend/app.py：FastAPI后端，集成RAG内核、API接口、健康检查（第1-460行）
+   - rag-chat/：React前端应用，包含hooks、components、api模块
+   - Task2_RAG.ipynb：原版电子PDF处理实验
+   - Task3_RAG.ipynb：扫描版OCR处理与对比实验
+   - chroma_db_ocr/：OCR向量库，chroma_db_m3e2*：原版向量库
+   - start-services.bat：一键启动脚本
+
+3. 技术栈
+   后端：FastAPI 0.135+, Uvicorn 0.42+, LangChain 1.2+, ChromaDB 1.5+, sentence-transformers, jieba, PaddleOCR/RapidOCR
+   前端：React 19.2+, Vite 8.0+, Axios 1.13+, react-markdown 10.1+, react-syntax-highlighter 16.1+
+   LLM：stepfun/step-3.5-flash:free（OpenRouter）
+   Embedding：moka-ai/m3e-base（768维，约500MB）
+
+三、问题排查与解决方案
+
+1. 后端启动问题
+
+问题：ModuleNotFoundError: No module named 'fastapi'
+原因：Python依赖未安装
+解决方案：cd backend && pip install -r requirements.txt
+
+问题：后端启动后长时间无响应
+原因：首次加载embedding模型需下载约500MB文件
+解决方案：等待20-30秒完成初始化；检查网络；模型会缓存至~/.cache/huggingface/hub
+
+问题：端口8000或5173被占用
+原因：已有进程占用目标端口
+解决方案：使用启动脚本自动清理；或 netstat -ano | findstr :8000 终止占用进程
+
+2. API调用问题
+
+问题：POST /chat 返回500错误
+原因：RAG推理失败（API Key无效、网络异常、向量库加载失败）
+解决方案：
+   - 检查backend/.env文件：OPENROUTER_API_KEY正确配置
+   - 测试网络：curl https://openrouter.ai/api/v1/models
+   - 查看后端错误日志
+   - 确认chroma_db_ocr目录存在且大小合理（>50MB）
+
+问题：API响应时间过长（>10秒）
+原因：网络延迟、检索参数过大、模型推理慢
+解决方案：
+   - 调整检索参数：bm25_retriever.k从48降至30，dense_retriever_kwargs["fetch_k"]从40降至20
+   - 启用查询缓存
+   - 检查网络质量，配置代理
+
+3. OCR处理问题
+
+问题：OCR识别失败，提示"PaddleOCR不可用"
+原因：Windows环境PaddleOCR可能存在PIR兼容性问题
+解决方案：系统自动回退到RapidOCR，不影响功能使用
+
+问题：OCR提取文本质量差，存在乱码或碎片
+原因：扫描版PDF清晰度低、背景噪声、版面复杂
+解决方案：
+   - 检查OCR引擎参数配置
+   - 增强图像预处理：二值化、去噪、旋转校正
+   - 调整后端代码中的ocr_clean_text函数
+   - 针对表格、多栏等版面采用专门分割策略
+
+4. 前端界面问题
+
+问题：前端显示"离线"状态
+原因：后端未启动、模型加载中、端口配置错误、CORS问题
+解决方案：
+   - 确认后端显示"Uvicorn running on http://127.0.0.1:8000"
+   - 等待20-30秒让模型完全加载
+   - 检查前端config中API_BASE_URL配置
+   - 查看浏览器Console是否有CORS错误
+
+问题：前端请求失败，Network显示错误
+原因：API端点URL错误、后端未运行、跨域限制
+解决方案：
+   - 检查rag-chat/src/api/chat.js中的baseURL
+   - 确认后端运行且端口匹配
+   - 验证后端CORS配置：allow_origins=["*"]
+   - 直接访问 http://localhost:8000/health 验证连通性
+
+问题：前端页面无法打开或空白
+原因：端口5173被占用、npm依赖未安装、构建失败
+解决方案：
+   - 检查 node_modules 是否存在，缺失则 npm install
+   - 确认端口5173可用
+   - 查看Vite开发服务器日志
+   - 访问 http://localhost:5173
+
+5. 数据与性能问题
+
+问题：回答质量不高，检索内容不相关
+原因：向量库知识不足、检索参数不当、Prompt约束不足
+解决方案：
+   - 确认chroma_db_ocr目录大小>100MB
+   - 调整检索权重：增加BM25权重（0.6→0.7）或MMR权重（0.4→0.5）
+   - 调整MMR的λ参数（0-1之间）
+   - 优化Prompt模板
+   - 在Notebook中测试：retriever.get_relevant_documents("测试问题")
+
+问题：内存占用过高或OOM
+原因：embedding模型驻留、并发请求多、向量库过大
+解决方案：
+   - 添加FastAPI限流中间件
+   - 使用更小embedding模型（如paraphrase-multilingual-MiniLM-L12-v2）
+   - 定期重启服务
+   - 优化向量库chunk大小
+
+问题：向量库重建失败或加载缓慢
+原因：磁盘空间不足、文件权限、向量库损坏
+解决方案：
+   - 检查磁盘空间（至少500MB）
+   - 删除chroma_db_ocr后重新构建
+   - 在Notebook中执行构建单元观察错误
+   - 确认embedding模型下载完整
+
+6. 环境与配置问题
+
+问题：Python版本不兼容
+原因：包对Python版本有要求（LangChain需3.8+）
+解决方案：conda create -n xiangerag python=3.10 && conda activate xiangerag && pip install -r backend/requirements.txt
+
+问题：环境变量未生效
+原因：.env文件位置/格式错误、未重启服务
+解决方案：
+   - 确认backend/.env文件存在且格式正确（key=value，无引号）
+   - 示例：
+     OPENROUTER_API_KEY=sk-or-xxxxxxxxxxxxxxxx
+     LLM_MODEL=stepfun/step-3.5-flash:free
+   - 修改.env后必须重启后端
+
+

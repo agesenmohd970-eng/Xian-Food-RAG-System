@@ -1,0 +1,31 @@
+.app-root { display: flex; height: 100vh; overflow: hidden; background: #FFFFFF; position: relative; }
+.sidebar-wrap { transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1); overflow: hidden; flex-shrink: 0; background: #F0F4F9; border-right: none; }
+.sidebar-wrap.open { width: 260px; }
+.sidebar-wrap.closed { width: 0; }
+.main-wrap { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-width: 0; background: #FFFFFF; }
+.topbar { height: 56px; display: flex; align-items: center; gap: 12px; padding: 0 20px; background: rgba(255, 255, 255, 0.95); backdrop-filter: blur(12px); flex-shrink: 0; z-index: 10; padding-top: 8px; }
+.menu-btn { background: none; border: none; cursor: pointer; color: #757570; padding: 8px; border-radius: 8px; flex-shrink: 0; transition: all 0.2s; }
+.menu-btn:hover { background: #E5E5E1; color: #2C2C2C; }
+.brand { display: flex; align-items: center; gap: 8px; flex: 1; }
+.brand-name { font-size: 15px; font-weight: 500; color: #4A4A46; }
+.topbar-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+
+.sources-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #F0F4F9;
+  border: 1px solid #E2E8F0;
+  color: #334155;
+  padding: 6px 12px;
+  border-radius: 20px;
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+.sources-toggle:hover {
+  background: #E2E8F0;
+  color: #0F172A;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.05);
+}
